@@ -1,0 +1,85 @@
+<!doctype html><html><body>
+<script type="module">
+// Bakes CC0 motion clips (Quaternius Universal Animation Library 1 and 2) onto the rider's mixamo skeleton.
+// Each bone's rotation is carried over in world space relative to its bind pose, with the two characters' facings
+// aligned; the hips also carry their translation (scaled by leg length). Output: per move, 30 fps local quaternions
+// for every rider bone and the hips position, read by rider.js (applyMove).
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+const L = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+const MAP1 = { Hips: 'DEF-hips', Spine: 'DEF-spine.001', Spine1: 'DEF-spine.002', Spine2: 'DEF-spine.003', Neck: 'DEF-neck', Head: 'DEF-head',
+  LeftShoulder: 'DEF-shoulder.L', LeftArm: 'DEF-upper_arm.L', LeftForeArm: 'DEF-forearm.L', LeftHand: 'DEF-hand.L', RightShoulder: 'DEF-shoulder.R', RightArm: 'DEF-upper_arm.R', RightForeArm: 'DEF-forearm.R', RightHand: 'DEF-hand.R',
+  LeftUpLeg: 'DEF-thigh.L', LeftLeg: 'DEF-shin.L', LeftFoot: 'DEF-foot.L', LeftToeBase: 'DEF-toe.L', RightUpLeg: 'DEF-thigh.R', RightLeg: 'DEF-shin.R', RightFoot: 'DEF-foot.R', RightToeBase: 'DEF-toe.R' };
+const MAP2 = { Hips: 'pelvis', Spine: 'spine_01', Spine1: 'spine_02', Spine2: 'spine_03', Neck: 'neck_01', Head: 'Head',
+  LeftShoulder: 'clavicle_l', LeftArm: 'upperarm_l', LeftForeArm: 'lowerarm_l', LeftHand: 'hand_l', RightShoulder: 'clavicle_r', RightArm: 'upperarm_r', RightForeArm: 'lowerarm_r', RightHand: 'hand_r',
+  LeftUpLeg: 'thigh_l', LeftLeg: 'calf_l', LeftFoot: 'foot_l', LeftToeBase: 'ball_l', RightUpLeg: 'thigh_r', RightLeg: 'calf_r', RightFoot: 'foot_r', RightToeBase: 'ball_r' };
+const ORDER = Object.keys(MAP1);
+const MOVES = JSON.parse(new URLSearchParams(location.search).get('moves') || 'null') || [
+  { name: 'tread', src: 1, clip: 'Swim_Idle_Loop', loop: true },
+  { name: 'swim', src: 1, clip: 'Swim_Fwd_Loop', loop: true },
+  { name: 'thrown', src: 2, clip: 'Hit_Knockback', t0: 0, t1: 0.5 },
+  { name: 'tuck', src: 1, clip: 'Jump_Loop', loop: true },
+  { name: 'kneelDown', src: 1, clip: 'Fixing_Kneeling', t0: 0, t1: 0.9 },
+  { name: 'kneelUp', src: 1, clip: 'Fixing_Kneeling', t0: 3.85, t1: 5.2 },
+  { name: 'getUp', src: 2, clip: 'LayToIdle', t0: 0, t1: 1.53 },
+];
+function skinOf(root) { let s = null; root.traverse(o => { if (o.isSkinnedMesh && !s) s = o; }); return s; }
+function bindInfo(sk, map) {
+  const sm = skinOf(sk.scene), skel = sm.skeleton, by = {}, out = {};
+  skel.bones.forEach((b, i) => { by[b.name] = i; });
+  for (const [k, name] of Object.entries(map)) {
+    const i = by[name.replace(/[.:]/g, '')] ?? by[name]; if (i == null) throw new Error('bone ' + name);
+    const m = skel.boneInverses[i].clone().invert(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(); m.decompose(p, q, s);
+    out[k] = { bone: skel.bones[i], q, p };
+  }
+  return { sm, out };
+}
+function basis(B) {
+  const up = B.Head.p.clone().sub(B.Hips.p).normalize(), right = B.RightArm.p.clone().sub(B.LeftArm.p).normalize();
+  const fwd = new THREE.Vector3().crossVectors(right, up).normalize(); right.crossVectors(up, fwd).normalize();
+  return new THREE.Matrix4().makeBasis(right, up, fwd);
+}
+const relQ = (sm, bone, q) => { const m = sm.matrixWorld.clone().invert().multiply(bone.matrixWorld); const p = new THREE.Vector3(), s = new THREE.Vector3(); m.decompose(p, q, s); return p; };
+const tgt = await L.loadAsync('/assets/models/rider_a_rig.glb');
+const T = bindInfo(tgt, Object.fromEntries(ORDER.map(k => [k, 'mixamorig' + k])));
+tgt.scene.updateMatrixWorld(true);
+const srcs = { 1: await L.loadAsync('/tools/anim_src/src_ual1.glb'), 2: await L.loadAsync('/tools/anim_src/src_ual2.glb') };
+const SI = { 1: bindInfo(srcs[1], MAP1), 2: bindInfo(srcs[2], MAP2) };
+const out = { fps: 30, bones: ORDER, moves: {} };
+for (const mv of MOVES) {
+  const src = srcs[mv.src], S = SI[mv.src], clip = src.animations.find(a => a.name === mv.clip);
+  const A = new THREE.Quaternion().setFromRotationMatrix(basis(T.out).multiply(basis(S.out).invert()));
+  const Ai = A.clone().invert();
+  const legS = S.out.LeftUpLeg.p.distanceTo(S.out.LeftLeg.p) + S.out.LeftLeg.p.distanceTo(S.out.LeftFoot.p);
+  const legT = T.out.LeftUpLeg.p.distanceTo(T.out.LeftLeg.p) + T.out.LeftLeg.p.distanceTo(T.out.LeftFoot.p);
+  const mixer = new THREE.AnimationMixer(src.scene), act = mixer.clipAction(clip); act.play();
+  const t0 = mv.t0 ?? 0, t1 = mv.t1 ?? clip.duration, n = Math.max(2, Math.round((t1 - t0) * 30) + 1);
+  const rec = { n, loop: !!mv.loop, len: t1 - t0, q: [], hp: [] };
+  for (let f = 0; f < n; f++) {
+    act.time = t0 + (t1 - t0) * f / (n - 1); mixer.update(0); src.scene.updateMatrixWorld(true);
+    const frameQ = [];
+    for (const k of ORDER) {
+      const qs = new THREE.Quaternion(); relQ(S.sm, S.out[k].bone, qs);
+      /* the world-space turn from bind, in the target's frame, applied to the target's bind */
+      const d = A.clone().multiply(qs).multiply(S.out[k].q.clone().invert()).multiply(Ai);
+      const want = d.multiply(T.out[k].q);
+      /* into the bone's local space: parent's current rotation (target bones are set top-down) */
+      const b = T.out[k].bone, par = b.parent, pq = new THREE.Quaternion();
+      par.updateMatrixWorld(true); relQ(T.sm, par, pq);
+      const local = pq.invert().multiply(want); b.quaternion.copy(local); b.updateMatrixWorld(true);
+      frameQ.push(+local.x.toFixed(4), +local.y.toFixed(4), +local.z.toFixed(4), +local.w.toFixed(4));
+      if (k === 'Hips') {
+        const ps = relQ(S.sm, S.out.Hips.bone, new THREE.Quaternion());
+        const dp = ps.sub(S.out.Hips.p).applyQuaternion(A).multiplyScalar(legT / legS).add(T.out.Hips.p);
+        const pm = T.sm.matrixWorld.clone().invert().multiply(par.matrixWorld).invert();
+        const lp = dp.applyMatrix4(pm); b.position.copy(lp); b.updateMatrixWorld(true);
+        rec.hp.push(+lp.x.toFixed(4), +lp.y.toFixed(4), +lp.z.toFixed(4));
+      }
+    }
+    rec.q.push(frameQ);
+  }
+  out.moves[mv.name] = rec;
+}
+window.__out = JSON.stringify(out); window.__done = true;
+</script></body></html>

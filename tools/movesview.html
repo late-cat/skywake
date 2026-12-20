@@ -1,0 +1,25 @@
+<!doctype html><html><body style="margin:0;background:#223">
+<canvas id="c" width="1470" height="780"></canvas>
+<script type="module">
+// Contact sheet of the rider's baked moves: /tools/movesview.html?moves=tread,swim&n=8&view=side
+import * as THREE from 'three';
+import { loadRider, loadMoves } from '/src/rider/rider.js';
+const q = new URLSearchParams(location.search), names = q.get('moves').split(','), n = +(q.get('n') || 8), view = q.get('view') || 'side';
+const r = new THREE.WebGLRenderer({ canvas: c, antialias: true }); r.setScissorTest(true);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x334455);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 3)); const d = new THREE.DirectionalLight(0xffffff, 2.5); d.position.set(3, 5, 4); scene.add(d);
+scene.add(new THREE.GridHelper(4, 8, 0x8899aa, 0x556677));
+const R = await loadRider('/assets/models/rider_a_rig.glb'), D = await loadMoves(); scene.add(R.root);
+const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 100), W = 1470 / n, RH = 780 / names.length;
+names.forEach((name, row) => {
+  const M = D.moves[name]; if (!M) return;
+  for (let i = 0; i < n; i++) {
+    R.applyMove(D, name, M.len * i / (n - 1) * (M.loop ? 0.999 : 1));
+    const b = new THREE.Box3().setFromObject(R.model), ctr = b.getCenter(new THREE.Vector3());
+    const v = view === 'front' ? new THREE.Vector3(1, 0.25, 0) : new THREE.Vector3(0, 0.25, 1);   /* the rider faces -X */
+    cam.aspect = W / RH; cam.position.copy(ctr).addScaledVector(v.normalize(), 4.8); cam.lookAt(ctr); cam.updateProjectionMatrix();
+    const y = 780 - (row + 1) * RH; r.setViewport(i * W, y, W, RH); r.setScissor(i * W, y, W, RH); r.render(scene, cam);
+  }
+});
+window.__done = true;
+</script></body></html>

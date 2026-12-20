@@ -1,0 +1,33 @@
+<!doctype html><html><body style="margin:0;background:#223">
+<canvas id="c" width="1470" height="780"></canvas>
+<script type="module">
+// Contact sheet of animation clips (rows = clips, columns = evenly spaced frames), side and front views alternate rows.
+// /tools/animview.html?f=/assets/anim/src_ual1.glb&clips=Swim_Fwd_Loop,Swim_Idle_Loop&n=7&view=side
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+const q = new URLSearchParams(location.search), clips = q.get('clips').split(','), n = +(q.get('n') || 7), view = q.get('view') || 'side';
+const r = new THREE.WebGLRenderer({ canvas: c, antialias: true }); r.setScissorTest(true);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x223344);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 2.5)); const d = new THREE.DirectionalLight(0xffffff, 2); d.position.set(3, 5, 4); scene.add(d);
+const grid = new THREE.GridHelper(4, 8, 0x8899aa, 0x556677); scene.add(grid);
+const g = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(q.get('f'));
+const model = g.scene; scene.add(model);
+const box = new THREE.Box3().setFromObject(model); const H = box.getSize(new THREE.Vector3()).y || 1.8;
+const mixer = new THREE.AnimationMixer(model);
+const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+const W = 1470 / n, RH = 780 / clips.length;
+window.__info = { anims: g.animations.map(a => a.name + ':' + a.duration.toFixed(2)), H };
+clips.forEach((name, row) => {
+  const clip = g.animations.find(a => a.name === name); if (!clip) return;
+  const act = mixer.clipAction(clip); mixer.stopAllAction(); act.play();
+  for (let i = 0; i < n; i++) {
+    act.time = clip.duration * i / (n - 1 || 1); mixer.update(0); model.updateMatrixWorld(true);
+    const b = new THREE.Box3().setFromObject(model), ctr = b.getCenter(new THREE.Vector3());
+    const v = view === 'front' ? new THREE.Vector3(0, 0.25, 1) : view === 'top' ? new THREE.Vector3(0.01, 1, 0.3) : new THREE.Vector3(1, 0.25, 0);
+    cam.aspect = W / RH; cam.position.copy(ctr).addScaledVector(v.normalize(), H * 2.6); cam.lookAt(ctr); cam.updateProjectionMatrix();
+    const y = 780 - (row + 1) * RH; r.setViewport(i * W, y, W, RH); r.setScissor(i * W, y, W, RH); r.render(scene, cam);
+  }
+});
+window.__done = true;
+</script></body></html>
