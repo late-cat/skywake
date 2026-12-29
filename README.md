@@ -1,6 +1,6 @@
 # Skywake
 
-**Play live:** https://skywake.pages.dev/
+**Play it on VibeDock:** https://vibedock-games.vercel.app/#/play/1
 
 A 3D electric hydrofoil (eFoil) racing game built with Three.js and Vite. Ride across Palm Bay, Glacier Lake, and Sunset Point through changing sea states — from glass calm to big swell — while carving arches, managing foil flight, and dodging buoys, sandbars, ice floes, and harbour traffic.
 
