@@ -1304,6 +1304,8 @@ const riderP = loadRider('/assets/models/rider_a_rig.glb').then(r => {
 }).catch(e => console.warn('rider failed to load', e));
 await Promise.all([riderP, getSky('bay').then(() => { bar.style.width = '85%'; }), life.ready]);
 renderer.setAnimationLoop(t => { timer.update(t); frame(Math.min(timer.getDelta(), 0.1)); });
+// VibeDock: only time in control of the game counts as play. Does nothing outside VibeDock.
+window.VibeDock?.init({ isPlaying: () => mode === 'play' || mode === 'falling' });
 const jump = qs.get('s');
 if (jump && PLAY[jump]) {
   sessionId = jump; def = qs.has('free') ? { ...PLAY[jump], kind: 'free', time: 0 } : PLAY[jump]; freeRide = qs.has('free');
